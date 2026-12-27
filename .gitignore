@@ -1,1 +1,20 @@
 security1/src/main/resources/application.yml
+
+# mcp_practice
+/mcp_practice/*
+!/mcp_practice/.gitignore
+!/mcp_practice/package.json
+!/mcp_practice/package-lock.json
+!/mcp_practice/server.js
+!/mcp_practice/agent.js
+!/mcp_practice/portal.js
+
+# 민감 정보는 허용 목록보다 우선하여 제외
+/mcp_practice/.env*
+/mcp_practice/**/.env*
+/mcp_practice/**/*.pem
+/mcp_practice/**/*.key
+/mcp_practice/**/*.p12
+/mcp_practice/**/*.pfx
+/mcp_practice/**/secrets.*
+/mcp_practice/**/credentials.*
