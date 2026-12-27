@@ -15,6 +15,9 @@ agent.js    MCP 클라이언트 — stdio로 server.js를 실행해 연결
    │  listTools() / callTool()
    ▼
 server.js   MCP 서버 — 쇼핑몰 도구 제공
+   │  (notify_slack만) Incoming Webhook
+   ▼
+Slack 채널
 ```
 
 | 파일 | 역할 |
@@ -30,6 +33,9 @@ server.js   MCP 서버 — 쇼핑몰 도구 제공
 | `find_item` | 상품 이름으로 검색 | `word: string` |
 | `view_orders` | 최근 주문 내역 조회 | `count: 1~10` |
 | `track_delivery` | 주문번호로 배송 상태 조회 | `order_no: string` |
+| `notify_slack` | 주문의 배송 상태를 Slack으로 전송 | `order_no: string` |
+
+`notify_slack`은 `📦 A-1001 배송중 (도착일: 2026-12-29)` 형식의 메시지를 `SLACK_WEBHOOK_URL`로 보냅니다.
 
 ### 권한별 데이터 노출
 
@@ -42,16 +48,35 @@ server.js   MCP 서버 — 쇼핑몰 도구 제공
 
 ## 실행
 
+### 1. Slack Webhook 설정
+
+Slack 앱의 [Incoming Webhooks](https://api.slack.com/messaging/webhooks)에서 URL을 발급받아 프로젝트 루트에 `.env` 파일을 만듭니다.
+
+```
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/XXX/YYY/ZZZ
+```
+
+> `.env`는 `.gitignore`에 등록되어 있습니다. Webhook URL은 커밋하지 마세요.
+
+### 2. 서버 실행
+
 ```bash
 npm install
-node portal.js
+node --env-file=.env portal.js
 ```
+
+Node.js 20.6 이상에서 `--env-file` 옵션을 지원합니다. `agent.js`가 `server.js`를 실행할 때 환경변수를 그대로 넘기므로 MCP 서버에서도 `SLACK_WEBHOOK_URL`을 읽을 수 있습니다.
+
+### 3. 질문하기
 
 브라우저에서 http://127.0.0.1:3000 에 접속한 뒤 아래처럼 질문합니다.
 
 - `최근 주문 보여줘`
 - `신발 찾아줘`
 - `A-1001 배송 어디야?`
+- `A-1001 배송 상태 슬랙 알림 보내줘`
+
+질문에 `알림`이 들어가면 `배송`보다 먼저 판단해서 `notify_slack`을 호출합니다.
 
 ## 참고
 

@@ -64,6 +64,28 @@ function createServer() {
       reply(deliveries.filter((d) => d.order_no === order_no))
   );
 
+   server.registerTool(
+    'notify_slack',
+    {
+      description: '주문의 배송 상태를 Slack으로 알린다',
+      inputSchema: z.object({ order_no: z.string() }),
+    },
+    async ({ order_no }) => {
+      const message = (text) => ({ content: [{ type: 'text', text }] });
+
+      const d = deliveries.find((x) => x.order_no === order_no);
+      if (!d) return message('주문을 찾을 수 없습니다.');
+
+      const res = await fetch(process.env.SLACK_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+                    text: `📦 ${d.order_no} ${d.status} (도착일: ${d.arrive_date})`,
+        }),
+      });
+      return message(res.ok ? 'Slack으로 알림을 보냈습니다.' : 'Slack 전송에 실패했습니다.');
+    }
+  );
   return server;
 }
 
