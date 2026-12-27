@@ -34,7 +34,8 @@ const message = (text) => ({ content: [{ type: 'text', text }] });
 // 도구 실행 실패는 MCP 규약대로 isError 결과로 돌려준다
 const fail = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
-const orderNo = z.string().regex(/^A-\d+$/, '주문번호 형식이 올바르지 않습니다. (예: A-1001)');
+// 다른 클라이언트가 소문자로 보내도 처리되도록 서버에서도 대문자로 맞춘다
+const orderNo = z.string().trim().toUpperCase().regex(/^A-\d+$/, '주문번호 형식이 올바르지 않습니다. (예: A-1001)');
 
 // stdout은 MCP 통신에 쓰이므로 로그는 stderr로만 남긴다
 const logError = (...args) => console.error('[my-shop]', ...args);

@@ -16,7 +16,8 @@ export class AgentError extends Error {
 }
 
 function pickTool(question) {
-  const order_no = question.match(/A-\d+/)?.[0];
+  // a-1001처럼 소문자로 입력해도 A-1001로 맞춘다
+  const order_no = question.match(/A-\d+/i)?.[0].toUpperCase();
 
   if (question.includes('알림')) {
     return { name: 'notify_slack', arguments: { order_no }, needsOrderNo: true };

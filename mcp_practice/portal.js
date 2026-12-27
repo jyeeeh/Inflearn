@@ -69,6 +69,30 @@ const page = `<!doctype html>
     background: #fff; font-size: 13px; cursor: pointer;
   }
   .chips button:hover { border-color: #2f5bea; color: #2f5bea; }
+  .history {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 24px 8px;
+  }
+  .history[hidden] { display: none; }
+  /* 좁은 화면에서는 줄바꿈 대신 손가락으로 밀어서 보게 */
+  @media (max-width: 600px) {
+    .history { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .history::after { content: ''; flex: 0 0 8px; }
+  }
+  .history-label { flex-shrink: 0; color: #9ca3af; font-size: 12px; }
+  .history-item {
+    flex-shrink: 0; display: flex; align-items: center;
+    border-radius: 99px; background: #f3f4f6; font-size: 12px;
+  }
+  .history-item button { border: 0; background: none; cursor: pointer; color: #4b5563; }
+  .history-q { padding: 5px 4px 5px 12px; font-size: 12px; }
+  .history-q:hover { color: #2f5bea; }
+  .history-del { padding: 5px 10px 5px 4px; font-size: 13px; line-height: 1; color: #9ca3af; }
+  .history-del:hover { color: #b91c1c; }
+  .history-clear {
+    flex-shrink: 0; margin-left: auto; border: 0; background: none;
+    color: #9ca3af; font-size: 12px; cursor: pointer;
+  }
+  .history-clear:hover { color: #4b5563; text-decoration: underline; }
   form { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid #e5e7eb; }
   #q {
     flex: 1; min-width: 0; padding: 12px 16px;
@@ -91,6 +115,7 @@ const page = `<!doctype html>
     </select>
   </header>
   <div id="chat"></div>
+  <div id="history" class="history" hidden></div>
   <div class="chips">
     <button type="button">최근 주문 보여줘</button>
     <button type="button">신발 찾아줘</button>
@@ -98,7 +123,8 @@ const page = `<!doctype html>
     <button type="button">A-1001 배송 어디야?</button>
   </div>
   <form id="form">
-    <input id="q" placeholder="궁금한 것을 물어보세요" autocomplete="off" aria-label="질문">
+    <input id="q" placeholder="궁금한 것을 물어보세요" autocomplete="off" aria-label="질문" list="history-list">
+    <datalist id="history-list"></datalist>
     <button id="send">보내기</button>
   </form>
 </div>
@@ -107,6 +133,74 @@ const page = `<!doctype html>
   const input = document.getElementById('q');
   const send = document.getElementById('send');
   const role = document.getElementById('role');
+  const historyBar = document.getElementById('history');
+  const historyList = document.getElementById('history-list');
+
+  // 최근 질문은 이 브라우저에만 저장 (사생활 보호 모드 등에서 저장이 막혀도 화면은 동작)
+  const HISTORY_KEY = 'shop-ai-history';
+  const HISTORY_MAX = 6;
+
+  function loadHistory() {
+    try {
+      const list = JSON.parse(localStorage.getItem(HISTORY_KEY));
+      return Array.isArray(list) ? list.filter((q) => typeof q === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveHistory(list) {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); } catch { /* 저장 불가 */ }
+  }
+
+  let history = loadHistory();
+
+  function renderHistory() {
+    // 입력창 자동완성 목록도 같은 기록으로 채운다
+    historyList.replaceChildren(...history.map((q) => {
+      const option = el('option');
+      option.value = q;
+      return option;
+    }));
+
+    historyBar.textContent = '';
+    historyBar.hidden = history.length === 0;
+    if (!history.length) return;
+
+    historyBar.append(el('span', 'history-label', '🕘 최근'));
+    history.forEach((q) => {
+      const item = el('div', 'history-item');
+      const pick = el('button', 'history-q', q);
+      pick.type = 'button';
+      pick.title = q;
+      pick.addEventListener('click', () => ask(q));
+      const del = el('button', 'history-del', '×');
+      del.type = 'button';
+      del.setAttribute('aria-label', q + ' 기록 삭제');
+      del.addEventListener('click', () => {
+        history = history.filter((h) => h !== q);
+        saveHistory(history);
+        renderHistory();
+      });
+      item.append(pick, del);
+      historyBar.append(item);
+    });
+    const clear = el('button', 'history-clear', '전체 삭제');
+    clear.type = 'button';
+    clear.addEventListener('click', () => {
+      history = [];
+      saveHistory(history);
+      renderHistory();
+    });
+    historyBar.append(clear);
+  }
+
+  // 같은 질문은 맨 앞으로 옮기고 최대 개수만 유지
+  function rememberQuestion(question) {
+    history = [question, ...history.filter((h) => h !== question)].slice(0, HISTORY_MAX);
+    saveHistory(history);
+    renderHistory();
+  }
 
   const labels = {
     id: '번호', name: '상품명', price: '가격',
@@ -172,6 +266,7 @@ const page = `<!doctype html>
   async function ask(question) {
     if (!question || send.disabled) return;
     addMessage('user', question);
+    rememberQuestion(question);
     const box = addMessage('bot', '조회 중...');
     input.value = '';
     send.disabled = true;
@@ -212,6 +307,7 @@ const page = `<!doctype html>
     addMessage('bot', '권한이 "' + role.selectedOptions[0].text + '"(으)로 바뀌었습니다.');
   });
 
+  renderHistory();
   addMessage('bot', '안녕하세요! 상품이나 주문에 대해 물어보세요.');
 </script>
 </body>
