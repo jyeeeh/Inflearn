@@ -8,6 +8,7 @@ security1/src/main/resources/application.yml
 !/mcp_practice/server.js
 !/mcp_practice/agent.js
 !/mcp_practice/portal.js
+!/mcp_practice/README.md
 
 # 민감 정보는 허용 목록보다 우선하여 제외
 /mcp_practice/.env*
