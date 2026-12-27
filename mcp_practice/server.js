@@ -1,0 +1,54 @@
+import { McpServer } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import * as z from 'zod/v4';
+
+const role = process.env.USER_ROLE ?? 'staff';
+
+const items = [
+  { id: 1, name: '러닝 신발', price: 89000 },
+  { id: 2, name: '등산 신발', price: 129000 },
+  { id: 3, name: '캔버스 가방', price: 45000 },
+];
+
+const orders = [
+  { order_no: 'A-1001', item: '러닝 신발', cost: 41000, phone: '010-0000-0001' },
+  { order_no: 'A-1002', item: '캔버스 가방', cost: 18000, phone: '010-0000-0002' },
+];
+
+const reply = (data) => ({
+  content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+});
+
+function createServer() {
+  const server = new McpServer({ name: 'my-shop', version: '1.0.0' });
+
+  server.registerTool(
+    'find_item',
+    {
+      description: '상품 이름으로 쇼핑몰 상품을 찾는다',
+      inputSchema: z.object({ word: z.string() }),
+    },
+    async ({ word }) => reply(items.filter((i) => i.name.includes(word)))
+  );
+
+  server.registerTool(
+    'view_orders',
+    {
+      description: '최근 주문 내역을 보여준다',
+      inputSchema: z.object({ count: z.number().int().min(1).max(10) }),
+    },
+    async ({ count }) =>
+      reply(
+        orders.slice(0, count).map((o) => ({
+          order_no: o.order_no,
+          item: o.item,
+          cost: role === 'seller' ? o.cost : '*', // 원가는 판매자만
+          phone: '*', // 전화번호는 항상 가림
+        }))
+      )
+  );
+
+  return server;
+}
+
+serveStdio(createServer);

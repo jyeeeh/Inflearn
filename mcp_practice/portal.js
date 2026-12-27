@@ -1,0 +1,208 @@
+import http from 'node:http';
+import { askAgent } from './agent.js';
+
+const page = `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>쇼핑몰 AI 도우미</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: flex; justify-content: center;
+    background: #eef1f6; color: #1f2937;
+    font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  }
+  .app {
+    width: 100%; max-width: 720px; display: flex; flex-direction: column;
+    background: #fff; box-shadow: 0 0 40px rgba(0, 0, 0, .08);
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 18px 24px; border-bottom: 1px solid #e5e7eb;
+  }
+  h1 { margin: 0; font-size: 18px; }
+  select {
+    padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 8px;
+    background: #fff; font-size: 14px;
+  }
+  #chat {
+    flex: 1; overflow-y: auto; padding: 24px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .msg { max-width: 88%; padding: 12px 16px; border-radius: 16px; line-height: 1.5; }
+  .user { align-self: flex-end; background: #2f5bea; color: #fff; }
+  .bot { align-self: flex-start; background: #f3f4f6; overflow-x: auto; }
+  .tool {
+    display: inline-block; margin-bottom: 10px; padding: 3px 10px;
+    border-radius: 99px; background: #dfe7ff; color: #2447b8; font-size: 12px;
+  }
+  table { border-collapse: collapse; background: #fff; font-size: 14px; }
+  th, td {
+    padding: 9px 14px; border: 1px solid #e5e7eb;
+    text-align: left; white-space: nowrap;
+  }
+  th { background: #f9fafb; color: #6b7280; font-weight: 600; }
+  .locked { color: #9ca3af; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 24px 12px; }
+  .chips button {
+    padding: 7px 14px; border: 1px solid #d1d5db; border-radius: 99px;
+    background: #fff; font-size: 13px; cursor: pointer;
+  }
+  .chips button:hover { border-color: #2f5bea; color: #2f5bea; }
+  form { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid #e5e7eb; }
+  #q {
+    flex: 1; min-width: 0; padding: 12px 16px;
+    border: 1px solid #d1d5db; border-radius: 12px; font-size: 15px;
+  }
+  #send {
+    padding: 0 22px; border: 0; border-radius: 12px;
+    background: #2f5bea; color: #fff; font-size: 15px; cursor: pointer;
+  }
+  #send:disabled { background: #a5b4e8; cursor: wait; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>🛍️ 쇼핑몰 AI 도우미</h1>
+    <select id="role" aria-label="권한 선택">
+      <option value="staff">일반 직원</option>
+      <option value="seller">판매자</option>
+    </select>
+  </header>
+  <div id="chat"></div>
+  <div class="chips">
+    <button type="button">최근 주문 보여줘</button>
+    <button type="button">신발 찾아줘</button>
+    <button type="button">가방 찾아줘</button>
+  </div>
+  <form id="form">
+    <input id="q" placeholder="궁금한 것을 물어보세요" autocomplete="off" aria-label="질문">
+    <button id="send">보내기</button>
+  </form>
+</div>
+<script>
+  const chat = document.getElementById('chat');
+  const input = document.getElementById('q');
+  const send = document.getElementById('send');
+  const role = document.getElementById('role');
+
+  const labels = {
+    id: '번호', name: '상품명', price: '가격',
+    order_no: '주문번호', item: '상품', cost: '원가', phone: '전화번호',
+  };
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function addMessage(type, text) {
+    const box = el('div', 'msg ' + type, text);
+    chat.append(box);
+    chat.scrollTop = chat.scrollHeight;
+    return box;
+  }
+
+  function makeTable(rows) {
+    const table = el('table');
+    const keys = Object.keys(rows[0]);
+    const head = el('tr');
+    keys.forEach((k) => head.append(el('th', '', labels[k] || k)));
+    table.append(head);
+
+    rows.forEach((row) => {
+      const tr = el('tr');
+      keys.forEach((k) => {
+        const value = row[k];
+        if (value === '*') {
+          tr.append(el('td', 'locked', '🔒 비공개'));
+        } else if (k === 'price' || k === 'cost') {
+          tr.append(el('td', '', value.toLocaleString() + '원'));
+        } else {
+          tr.append(el('td', '', String(value)));
+        }
+      });
+      table.append(tr);
+    });
+    return table;
+  }
+
+  function showAnswer(box, data) {
+    box.textContent = '';
+    if (data.tool) {
+      box.append(el('div', 'tool', '🔧 ' + data.tool), el('br'));
+    }
+    let rows = null;
+    try { rows = JSON.parse(data.answer); } catch { /* 일반 문장 */ }
+
+    if (Array.isArray(rows)) {
+      box.append(rows.length ? makeTable(rows) : el('span', '', '검색 결과가 없습니다.'));
+    } else {
+      box.append(el('span', '', data.answer));
+    }
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  async function ask(question) {
+    if (!question || send.disabled) return;
+    addMessage('user', question);
+    const box = addMessage('bot', '조회 중...');
+    input.value = '';
+    send.disabled = true;
+    try {
+      const res = await fetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, role: role.value }),
+      });
+      showAnswer(box, await res.json());
+    } catch {
+      box.textContent = '서버에 연결할 수 없습니다.';
+    } finally {
+      send.disabled = false;
+      input.focus();
+    }
+  }
+
+  document.getElementById('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    ask(input.value.trim());
+  });
+  document.querySelectorAll('.chips button').forEach((b) => {
+    b.addEventListener('click', () => ask(b.textContent));
+  });
+  role.addEventListener('change', () => {
+    addMessage('bot', '권한이 "' + role.selectedOptions[0].text + '"(으)로 바뀌었습니다.');
+  });
+
+  addMessage('bot', '안녕하세요! 상품이나 주문에 대해 물어보세요.');
+</script>
+</body>
+</html>`;
+
+http
+  .createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/ask') {
+      try {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const { question, role } = JSON.parse(body);
+        const result = await askAgent(question, role);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result));
+      } catch (e) {
+        console.error(e);
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ tool: null, answer: '오류가 발생했습니다.' }));
+      }
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(page);
+  })
+  .listen(3000, '127.0.0.1', () => console.log('http://127.0.0.1:3000'));
