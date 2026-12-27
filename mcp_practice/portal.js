@@ -23,7 +23,7 @@ const page = `<!doctype html>
 <style>
   * { box-sizing: border-box; }
   body {
-    margin: 0; height: 100vh; display: flex; justify-content: center;
+    margin: 0; height: 100vh; height: 100dvh; display: flex; justify-content: center;
     background: #eef1f6; color: #1f2937;
     font-family: -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   }
@@ -44,7 +44,11 @@ const page = `<!doctype html>
     flex: 1; overflow-y: auto; padding: 24px;
     display: flex; flex-direction: column; gap: 14px;
   }
-  .msg { max-width: 88%; padding: 12px 16px; border-radius: 16px; line-height: 1.5; }
+  /* flex-shrink: 0 — 대화가 길어져도 말풍선이 찌그러지지 않게 */
+  .msg {
+    flex-shrink: 0; max-width: 88%; padding: 12px 16px;
+    border-radius: 16px; line-height: 1.5; overflow-wrap: anywhere;
+  }
   .user { align-self: flex-end; background: #2f5bea; color: #fff; }
   .bot { align-self: flex-start; background: #f3f4f6; overflow-x: auto; }
   .bot.error { background: #fef2f2; color: #b91c1c; }
