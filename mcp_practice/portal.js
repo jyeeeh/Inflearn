@@ -77,6 +77,7 @@ const page = `<!doctype html>
     <button type="button">최근 주문 보여줘</button>
     <button type="button">신발 찾아줘</button>
     <button type="button">가방 찾아줘</button>
+    <button type="button">A-1001 배송 어디야?</button>
   </div>
   <form id="form">
     <input id="q" placeholder="궁금한 것을 물어보세요" autocomplete="off" aria-label="질문">
@@ -92,6 +93,7 @@ const page = `<!doctype html>
   const labels = {
     id: '번호', name: '상품명', price: '가격',
     order_no: '주문번호', item: '상품', cost: '원가', phone: '전화번호',
+    status: '배송 상태', arrive_date: '도착일',
   };
 
   function el(tag, className, text) {

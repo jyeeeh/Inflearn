@@ -15,6 +15,12 @@ const orders = [
   { order_no: 'A-1002', item: '캔버스 가방', cost: 18000, phone: '010-0000-0002' },
 ];
 
+const deliveries = [
+    { order_no: 'A-1001', status: '배송중', arrive_date: '2026-12-29' },
+    { order_no: 'A-1002', status: '배송 완료', arrive_date: '2026-12-27' },
+    { order_no: 'A-1003', status: '배송 준비', arrive_date: '2026-12-30' },
+];
+
 const reply = (data) => ({
   content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
 });
@@ -46,6 +52,16 @@ function createServer() {
           phone: '*', // 전화번호는 항상 가림
         }))
       )
+  );
+
+  server.registerTool(
+    'track_delivery',
+    {
+      description: '주문번호로 배송 상태를 조회한다',
+      inputSchema: z.object({ order_no: z.string() }),
+    },
+    async ({ order_no }) =>
+      reply(deliveries.filter((d) => d.order_no === order_no))
   );
 
   return server;

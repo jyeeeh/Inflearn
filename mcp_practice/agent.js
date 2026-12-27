@@ -2,6 +2,10 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 function pickTool(question) {
+  if (question.includes('배송')) {
+    const order_no = question.match(/A-\d+/)?.[0] ?? '';
+    return { name: 'track_delivery', arguments: { order_no } };
+  }
   if (question.includes('주문')) {
     return { name: 'view_orders', arguments: { count: 5 } };
   }
