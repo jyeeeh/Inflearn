@@ -1,5 +1,18 @@
 import http from 'node:http';
-import { askAgent } from './agent.js';
+import { askAgent, AgentError } from './agent.js';
+
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_BODY_BYTES = 10 * 1024;
+const MAX_QUESTION_LENGTH = 200;
+const ROLES = ['staff', 'seller'];
+
+// 요청 단계에서 잘못된 입력을 알리는 오류
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 const page = `<!doctype html>
 <html lang="ko">
@@ -34,6 +47,7 @@ const page = `<!doctype html>
   .msg { max-width: 88%; padding: 12px 16px; border-radius: 16px; line-height: 1.5; }
   .user { align-self: flex-end; background: #2f5bea; color: #fff; }
   .bot { align-self: flex-start; background: #f3f4f6; overflow-x: auto; }
+  .bot.error { background: #fef2f2; color: #b91c1c; }
   .tool {
     display: inline-block; margin-bottom: 10px; padding: 3px 10px;
     border-radius: 99px; background: #dfe7ff; color: #2447b8; font-size: 12px;
@@ -136,6 +150,7 @@ const page = `<!doctype html>
 
   function showAnswer(box, data) {
     box.textContent = '';
+    box.classList.toggle('error', Boolean(data.error));
     if (data.tool) {
       box.append(el('div', 'tool', '🔧 ' + data.tool), el('br'));
     }
@@ -161,10 +176,21 @@ const page = `<!doctype html>
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question, role: role.value }),
+        signal: AbortSignal.timeout(20000),
       });
-      showAnswer(box, await res.json());
-    } catch {
-      box.textContent = '서버에 연결할 수 없습니다.';
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        data = { tool: null, answer: '서버 응답을 읽을 수 없습니다. (HTTP ' + res.status + ')', error: true };
+      }
+      if (!res.ok) data.error = true;
+      showAnswer(box, data);
+    } catch (e) {
+      box.classList.add('error');
+      box.textContent = e.name === 'TimeoutError'
+        ? '응답이 너무 오래 걸립니다. 잠시 후 다시 시도해주세요.'
+        : '서버에 연결할 수 없습니다.';
     } finally {
       send.disabled = false;
       input.focus();
@@ -187,24 +213,76 @@ const page = `<!doctype html>
 </body>
 </html>`;
 
-http
-  .createServer(async (req, res) => {
-    if (req.method === 'POST' && req.url === '/api/ask') {
-      try {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const { question, role } = JSON.parse(body);
-        const result = await askAgent(question, role);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result));
-      } catch (e) {
-        console.error(e);
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ tool: null, answer: '오류가 발생했습니다.' }));
-      }
+function sendJson(res, status, data) {
+  if (res.headersSent) return;
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, '요청이 너무 큽니다.');
+    chunks.push(chunk);
+  }
+  try {
+    // 한글이 청크 경계에서 깨지지 않도록 합친 뒤 디코딩
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpError(400, '요청 형식이 올바르지 않습니다.');
+  }
+}
+
+function parseAsk(body) {
+  const question = typeof body?.question === 'string' ? body.question.trim() : '';
+  if (!question) throw new HttpError(400, '질문을 입력해주세요.');
+  if (question.length > MAX_QUESTION_LENGTH) {
+    throw new HttpError(400, `질문은 ${MAX_QUESTION_LENGTH}자 이내로 입력해주세요.`);
+  }
+  if (!ROLES.includes(body.role)) throw new HttpError(400, '알 수 없는 권한입니다.');
+  return { question, role: body.role };
+}
+
+async function handleAsk(req, res) {
+  try {
+    const { question, role } = parseAsk(await readBody(req));
+    sendJson(res, 200, await askAgent(question, role));
+  } catch (e) {
+    if (e instanceof HttpError || e instanceof AgentError) {
+      if (e instanceof AgentError) console.error(e.message, e.cause ?? '');
+      sendJson(res, e.status, { tool: null, answer: e.message, error: true });
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(page);
-  })
-  .listen(3000, '127.0.0.1', () => console.log('http://127.0.0.1:3000'));
+    console.error(e);
+    sendJson(res, 500, { tool: null, answer: '알 수 없는 오류가 발생했습니다.', error: true });
+  }
+}
+
+const server = http.createServer((req, res) => {
+  if (req.url === '/api/ask') {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      sendJson(res, 405, { tool: null, answer: 'POST 요청만 지원합니다.', error: true });
+      return;
+    }
+    handleAsk(req, res);
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(page);
+});
+
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`${PORT}번 포트가 이미 사용 중입니다. 다른 프로세스를 종료한 뒤 다시 실행하세요.`);
+  } else {
+    console.error('서버 오류:', e);
+  }
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (e) => console.error('처리되지 않은 오류:', e));
+
+server.listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}`));
